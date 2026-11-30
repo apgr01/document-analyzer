@@ -11,7 +11,8 @@ exported as a single CSV and a standalone search page.
 
 ![Verification step: checks per PDF, with the reference list compared against the extracted rows](docs/images/verifications.png)
 
-> Personal project. The user interface and the detailed documentation are in Italian; the
+> Personal project, built with Claude Code as an AI pair programmer; design, requirements and
+> testing by the author. The user interface and the detailed documentation are in Italian; the
 > screenshots use invented demo catalogs and the simulated Gemini client.
 
 ## Highlights
