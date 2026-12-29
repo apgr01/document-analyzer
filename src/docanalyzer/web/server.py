@@ -32,6 +32,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from docanalyzer import __version__, correzioni, verifiche
+from docanalyzer import assistant as assistant_mod
 from docanalyzer import prova as prova_mod
 from docanalyzer.app import App
 from docanalyzer.core.documents import Document, DocumentError, DuplicateDocumentError
@@ -1266,9 +1267,84 @@ def create_app(app: App, jobs: JobManager | None = None) -> FastAPI:
 
     @api.post("/api/library/catalogs/{doc_id}/guided/direct")
     def guided_direct(doc_id: str, body: dict = Body(...)):
-        """Crea il progetto con il solo catalogo di partenza, senza Gemini."""
-        project = create_direct(app, app.documents.get(doc_id), make_request(body))
+        """Crea il progetto dal catalogo di partenza (più gli altri PDF scelti), senza Gemini."""
+        others = body.get("documents") if isinstance(body.get("documents"), list) else []
+        project = create_direct(app, app.documents.get(doc_id), make_request(body), others)
         return {"project": project_summary(project)}
+
+    # ------------------------------------------------------------------ assistente di creazione
+    assistant_prompts = PromptStore(app.workspace, prompt="assistant", filename="assistant_prompt.md")
+
+    def assistant_job_key(doc: Document) -> str:
+        return f"assistant:{doc.id}"
+
+    def assistant_args(body: dict) -> tuple[str, assistant_mod.Table, list[str], str]:
+        included = [str(i) for i in body.get("included") or [] if isinstance(i, str)]
+        # indicazioni: quelle della casella se l'utente le ha cambiate, altrimenti quelle in uso
+        return (str(body.get("message") or ""), assistant_mod.make_table(body.get("table")), included,
+                str(body.get("gemini_instructions") or "").strip() or assistant_prompts.effective())
+
+    @api.get("/api/library/assistant-prompt")
+    def assistant_prompt():
+        return prompt_info(assistant_prompts)
+
+    @api.put("/api/library/assistant-prompt")
+    def assistant_prompt_save(body: dict = Body(...)):
+        assistant_prompts.save(str(body.get("text") or ""))
+        return assistant_prompt()
+
+    @api.get("/api/library/catalogs/{doc_id}/assistant")
+    def assistant_get(doc_id: str):
+        doc = app.documents.get(doc_id)
+        data = assistant_mod.view(app, doc)
+        job = jobs.active_for(assistant_job_key(doc))
+        data["job"] = job.to_dict() if job else None
+        return data
+
+    @api.delete("/api/library/catalogs/{doc_id}/assistant")
+    def assistant_reset(doc_id: str):
+        doc = app.documents.get(doc_id)
+        if jobs.active_for(assistant_job_key(doc)):
+            raise HTTPException(409, "Gemini sta ancora rispondendo: aspetta la risposta.")
+        assistant_mod.reset_conversation(app, doc)
+        return assistant_get(doc_id)
+
+    @api.put("/api/library/catalogs/{doc_id}/assistant/pages")
+    def assistant_pages(doc_id: str, body: dict = Body(...)):
+        """Pagine del PDF allegate a ogni messaggio (``pages: null`` = quelle di default)."""
+        doc = app.documents.get(doc_id)
+        pages = body.get("pages")
+        if isinstance(pages, str):
+            pages = parse_page_ranges(pages, doc.info.page_count) if pages.strip() else []
+        assistant_mod.set_pages(app, doc, pages)
+        return assistant_get(doc_id)
+
+    @api.post("/api/library/catalogs/{doc_id}/assistant/preview")
+    def assistant_preview(doc_id: str, body: dict = Body(...)):
+        """Prompt esatto del prossimo messaggio, senza chiamare Gemini."""
+        doc = app.documents.get(doc_id)
+        message, table, included, instructions = assistant_args(body)
+        prepared = assistant_mod.prepare(app, doc, assistant_mod.load_conversation(app, doc), message or "(messaggio)",
+                                         table, included, instructions)
+        return {"prompt": prepared.prompt, "pages": prepared.pages, "sent": prepared.sent,
+                "analyzed": prepared.analyzed, "chars": len(prepared.prompt)}
+
+    @api.post("/api/library/catalogs/{doc_id}/assistant")
+    def assistant_ask(doc_id: str, body: dict = Body(...)):
+        """Un messaggio all'assistente: parte un lavoro; a risposta pronta la conversazione è salvata."""
+        doc = app.documents.get(doc_id)
+        message, table, included, instructions = assistant_args(body)
+        assistant_mod.prepare(app, doc, assistant_mod.load_conversation(app, doc), message, table, included,
+                              instructions)                      # errori leggibili prima di partire
+        client = app.client()
+
+        def work(job):
+            conversation = assistant_mod.ask(app, client, doc, message, table, included, instructions,
+                                             lambda m: job.control.progress(0, 0, m))
+            return {"messages": len(conversation.messages)}
+
+        return jobs.submit(assistant_job_key(doc), "assistant", f"L'assistente risponde su '{doc.info.title}'",
+                           work).to_dict()
 
     @api.get("/api/library/catalogs/{doc_id}/guided-job")
     def guided_job(doc_id: str):

@@ -18,6 +18,19 @@ is in Italian: its labels are quoted as they appear (e.g. *Verifiche*), with a t
   tabs. Each check that has results gets an arrow and opens its findings right under its row.
 - Buttons show a spinner while their action is running.
 
+### Added
+- **Project assistant**: creating a project now starts from a chat with Gemini, which discusses
+  what a row should be, the columns, how to index and which other catalogs of the library to
+  merge, and gives its opinion. Answers can carry a complete table proposal (shown as new /
+  changed / removed columns against the current table), recommendations on other catalogs
+  (*recommended* / *not recommended*, with the reason) and suggested replies; nothing is applied
+  until the user clicks *Apply* or *Include*. Each message sends the catalog card and guide, a
+  few of its pages (data collections by default, editable), the current table, the conversation
+  and the cards of the other analyzed catalogs (the 40 most relevant when there are more).
+  Conversation saved per catalog; editable instructions with a fixed answer format, as for the
+  analysis. The table can still be edited by hand, and the project is created with all the
+  included PDFs.
+
 ### Fixed
 - Two verifications saving at the same time (for example a check and a correction) could
   overwrite each other's results; results and accepted findings are now saved one at a time per

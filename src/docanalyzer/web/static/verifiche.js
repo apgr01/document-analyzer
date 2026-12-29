@@ -354,12 +354,7 @@ async function vDrain(pid) {
 /** Una tappa che legge con Gemini è un lavoro del server: se ne segue l'avanzamento. */
 async function vFollowJob(pid, step, job) {
   step.job = job.id;
-  while (job.status === "in_corso") {
-    step.message = job.message || "";
-    vRenderQueue(pid);
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    job = await api("GET", `/api/jobs/${job.id}`);
-  }
+  job = await pollJob(job, j => { step.message = j.message || ""; vRenderQueue(pid); });
   step.job = null;
   step.state = { completato: "fatta", annullato: "annullata" }[job.status] || "errore";
   step.message = job.status === "errore" ? job.error || "" : "";

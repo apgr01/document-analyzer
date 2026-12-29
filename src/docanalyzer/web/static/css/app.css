@@ -335,6 +335,47 @@ table.v-rows td.cell input { padding: .15rem .3rem; min-width: 6rem; }
 .v-rule input { max-width: 12rem; }
 .v-rule select { max-width: 16rem; }
 
+/* ===================================================================== assistente (chat con Gemini, assistant.js) */
+.chat-log { display: flex; flex-direction: column; gap: var(--space-s); max-height: 65vh; overflow-y: auto;
+  margin: var(--space-s) 0; padding: var(--space-s); background: var(--color-bg); border-radius: var(--radius-md); }
+.chat-msg { max-width: 85%; padding: var(--space-s) var(--space-m); border-radius: var(--radius-lg);
+  border: var(--border-width) solid var(--color-border); background: var(--color-surface); }
+.chat-msg.user { align-self: flex-end; background: var(--color-accent-soft); border-color: transparent; }
+.chat-msg.assistant { align-self: flex-start; }
+.chat-msg.pending { color: var(--color-text-muted); display: flex; align-items: center; gap: var(--space-s); }
+.chat-msg > :first-child { margin-top: 0; }
+.chat-msg > :last-child { margin-bottom: 0; }
+.chat-msg p { margin: var(--space-2xs) 0; }
+.chat-msg ul, .chat-msg ol { margin: var(--space-2xs) 0; padding-left: var(--space-xl); }
+.chat-suggestions { align-self: flex-start; }
+.chat-compose textarea { width: 100%; resize: vertical; }
+.chat-settings { margin-top: var(--space-s); }
+
+/* proposta di tabella dentro una risposta: confronto con la tabella attuale */
+.chat-proposal { margin-top: var(--space-s); padding: var(--space-s) var(--space-m); background: var(--color-bg);
+  border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); }
+.chat-cols { list-style: none; margin: var(--space-xs) 0; padding: 0; display: grid; gap: var(--space-3xs); }
+.chat-cols li { padding-left: var(--space-s); border-left: 3px solid var(--color-border); }
+.chat-cols .added, .chat-legend .added { border-left-color: var(--color-success); color: var(--color-success-strong); }
+.chat-cols .changed, .chat-legend .changed { border-left-color: var(--color-warning); color: var(--color-warning); }
+.chat-cols .removed, .chat-legend .removed { border-left-color: var(--color-danger); color: var(--color-danger);
+  text-decoration: line-through; }
+.chat-cols .same { color: var(--color-text); }
+.chat-cols .added .muted, .chat-cols .changed .muted { color: var(--color-text-muted); }
+
+/* consigli sugli altri cataloghi */
+.chat-catalogs { list-style: none; margin: var(--space-s) 0 0; padding: 0; display: grid; gap: var(--space-xs); }
+.chat-catalogs li.no { opacity: .85; }
+
+/* riepilogo del nuovo progetto: tabella e PDF */
+.g-summary { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-xs) var(--space-m);
+  margin: var(--space-s) 0 0; }
+.g-summary dt { color: var(--color-text-muted); font-size: var(--text-sm); }
+.g-summary dd { margin: 0; }
+.chip-remove { border: 0; background: none; color: inherit; padding: 0 0 0 var(--space-2xs); cursor: pointer;
+  font: inherit; }
+@media (max-width: 640px) { .chat-msg { max-width: 100%; } .g-summary { grid-template-columns: 1fr; } }
+
 /* ===================================================================== pagina Stile (#/stile) */
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--space-s); }
 .swatch { display: flex; gap: var(--space-s); align-items: center; font-size: var(--text-sm); }

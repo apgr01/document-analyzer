@@ -372,8 +372,10 @@ def create_project(app: App, run: GuidedRun, name: str, documents: list[dict]) -
     return project
 
 
-def create_direct(app: App, seed: Document, request: GuidedRequest) -> Project:
-    """Crea il progetto con il solo catalogo di partenza, senza chiedere a Gemini."""
+def create_direct(app: App, seed: Document, request: GuidedRequest, others: list[str] | None = None) -> Project:
+    """Crea il progetto dal catalogo di partenza, più gli ``others`` scelti (id della biblioteca),
+    senza chiedere a Gemini: di ogni PDF si prendono le pagine *dati* e la guida."""
     request.check()
-    return app.create_project(request.name, [seed], row=request.row, columns=request.columns,
+    docs = [seed] + [app.documents.get(str(i)) for i in dict.fromkeys(others or []) if str(i) != seed.id]
+    return app.create_project(request.name, docs, row=request.row, columns=request.columns,
                               description=request.description, instructions=request.instructions)

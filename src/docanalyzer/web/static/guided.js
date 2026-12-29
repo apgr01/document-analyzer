@@ -1,11 +1,12 @@
 /* Creazione di un progetto, sempre a partire dalla scheda di un catalogo.
  *
  * Schermate (indirizzo dopo il #):
- *   #/guidato/nuovo/<doc>   la Tabella (compilata a mano) e la ricerca dei cataloghi simili
+ *   #/guidato/nuovo/<doc>   l'assistente (chat con Gemini, assistant.js), la Tabella a mano, i PDF del
+ *                           progetto e la ricerca dei cataloghi simili
  *   #/guidato/<id>          report di Gemini: catalogo di partenza, candidati, crea il progetto
  * Nella scheda del catalogo c'è il pannello con il pulsante e le ricerche precedenti (renderGuidedPanel).
  *
- * Usa le utilità di app.js, library.js e settings.js; viene caricato prima, le funzioni si chiamano dopo l'avvio.
+ * Usa le utilità di app.js, components.js, library.js, settings.js e assistant.js; viene caricato prima, le funzioni si chiamano dopo l'avvio.
  */
 "use strict";
 
@@ -30,9 +31,9 @@ async function renderGuidedPanel(c) {
   if (!$("#guided-panel")) return;
   box.innerHTML = `
     <h3>Crea progetto</h3>
-    ${helpBlock("card-project", "Scrivi la tabella che vuoi ottenere; Gemini può cercare i cataloghi simili.",
-      `<p>Cosa rappresenta una riga e le colonne; poi, se vuoi, Gemini cerca tra i cataloghi analizzati della biblioteca
-        quelli che possono produrre righe della stessa tabella.</p>`)}
+    ${helpBlock("card-project", "Decidi la tabella con l'assistente (o a mano) e scegli quali altri cataloghi unire.",
+      `<p>L'assistente vede la scheda, la guida e alcune pagine di questo catalogo e le schede degli altri cataloghi
+        analizzati: ti aiuta a decidere cosa rappresenta una riga, le colonne e i PDF da unire.</p>`)}
     ${c.analyzed && c.guide ? "" : `<p class="note warn small">${c.analyzed ? "" : "Questo catalogo non è ancora analizzato. "}${c.guide
       ? "" : "Senza guida all'indicizzazione Gemini legge ogni pagina senza sapere com'è fatto il catalogo."}</p>`}
     ${runs.length ? `<details><summary class="small">Ricerche precedenti (${runs.length})</summary><ul class="small">
@@ -42,7 +43,7 @@ async function renderGuidedPanel(c) {
       </ul></details>` : ""}`;
 }
 
-// ------------------------------------------------------------------ la Tabella e la ricerca
+// ------------------------------------------------------------------ nuovo progetto: assistente, tabella, PDF
 async function renderGuidedNew(docId) {
   const [c, info, overview] = await Promise.all([api("GET", `/api/library/catalogs/${enc(docId)}`),
     api("GET", "/api/library/guided-prompt"), api("GET", "/api/library/catalogs")]);
@@ -51,17 +52,22 @@ async function renderGuidedNew(docId) {
   try { draft = JSON.parse(drafts.get(draftKey) || "{}"); } catch { draft = {}; }
   const columns = (draft.columns || []).map(x => ({ name: x.name || "", description: x.description || "", header: !!x.header,
                                                        key: !!x.key }));
+  const catalogs = new Map(overview.catalogs.map(x => [x.id, x]));
+  const included = (draft.included || []).filter(id => id !== docId && catalogs.has(id));
   const analyzed = overview.catalogs.filter(x => x.id !== docId && x.analyzed).length;
   const notAnalyzed = overview.catalogs.filter(x => x.id !== docId && !x.analyzed).length;
 
   view.innerHTML = `
     <p class="small"><a href="#/biblioteca/c/${enc(docId)}">&larr; ${esc(c.title)}</a></p>
     <h1>Nuovo progetto da ${esc(c.title)}</h1>
-    <p class="muted">Un progetto produce <strong>una tabella</strong> (un CSV) da uno o più cataloghi. Scrivi qui la
-      tabella che vuoi: è tua, Gemini non la cambia. Potrai modificarla anche dopo, al passo ① del progetto.</p>
+    <p class="muted">Un progetto produce <strong>una tabella</strong> (un CSV) da uno o più cataloghi. Decidila con
+      l'assistente o scrivila a mano: niente viene creato finché non premi <em>Crea il progetto</em>.</p>
     <div id="job"></div>
-    <div class="panel">
-      <h3>La tabella</h3>
+    <div class="panel chat" id="g-assistant"></div>
+    <div class="panel" id="g-summary"></div>
+    <div class="panel" id="g-manual" hidden>
+      <div class="row"><h3 class="m-0">La tabella</h3><span class="spacer"></span>
+        <button class="secondary small" type="button" id="g-manual-close">Chiudi</button></div>
       <label for="g-name">Nome del progetto</label>
       <input type="text" id="g-name" placeholder="es. Ricambi motori diesel">
       <label for="g-desc">Descrizione <span class="muted small">(facoltativa: a cosa serve l'indice)</span></label>
@@ -76,12 +82,14 @@ async function renderGuidedNew(docId) {
       <label for="g-instr-table">Altre indicazioni <span class="muted small">(facoltative, valgono per tutti i PDF)</span></label>
       <textarea id="g-instr-table" rows="2" placeholder="es. se manca il codice OEM lascia vuoto; codici senza spazi"></textarea>
     </div>
-    <div class="panel">
-      <h3>Cataloghi simili</h3>
+    <details class="panel" id="g-similar">
+      <summary><strong>Ricerca dei cataloghi simili</strong> <span class="small muted">— un report con tutti i cataloghi
+        compatibili e le loro sezioni, in una richiesta</span></summary>
       ${helpBlock("new-similar", `Gemini confronta la tabella con <strong>${analyzed} catalog${analyzed === 1
           ? "o analizzato" : "hi analizzati"}</strong> e dice quali possono produrre le stesse righe.`,
         `<p>Riceve la tabella, la scheda di <strong>${esc(c.title)}</strong> e quelle degli altri cataloghi analizzati
-          (descrizione, dati presenti, collezioni: solo testo, niente PDF) e indica anche con quali pagine.${notAnalyzed
+          (descrizione, dati presenti, collezioni: solo testo, niente PDF) e indica anche con quali pagine. Dal report
+          scegli i cataloghi e le sezioni e crei il progetto.${notAnalyzed
           ? ` ${notAnalyzed} catalog${notAnalyzed === 1 ? "o non analizzato è escluso" : "hi non analizzati sono esclusi"}.` : ""}</p>`)}
       <details><summary class="small">Indicazioni per Gemini (come valutare i cataloghi)</summary>
         <p class="hint">Il formato della risposta è fisso: lo aggiunge il programma dopo le tue indicazioni e prevale su
@@ -92,36 +100,114 @@ async function renderGuidedNew(docId) {
           <button class="secondary small" id="g-reset" type="button">Ripristina quello di fabbrica</button>
           <span class="hint" id="g-state"></span>
         </div></details>
-      <div class="row mt-m">
-        <button class="secondary" id="g-direct" type="button">Crea il progetto solo con questo catalogo</button>
-        <span class="spacer"></span>
+      <div class="row mt-m"><span class="spacer"></span>
         <button class="secondary" id="g-preview" type="button">Vedi il prompt</button>
         <button class="gemini" id="g-send" type="button">Cerca i cataloghi simili</button></div>
-    </div>`;
+    </details>`;
 
   const name = $("#g-name"), desc = $("#g-desc"), row = $("#g-row"), tinstr = $("#g-instr-table"), instr = $("#g-instr");
   name.value = draft.name || c.title; desc.value = draft.description || ""; row.value = draft.row || "";
   tinstr.value = draft.instructions || "";
   instr.value = drafts.get(instrKey) || info.effective;
-  const save = () => drafts.set(draftKey, JSON.stringify({ name: name.value, description: desc.value, row: row.value,
-                                                           instructions: tinstr.value, columns }));
+  const save = () => {
+    drafts.set(draftKey, JSON.stringify({ name: name.value, description: desc.value, row: row.value,
+                                          instructions: tinstr.value, columns, included }));
+    renderSummary();
+  };
   const editor = columnsEditor($("#g-cols"), columns, { onChange: save });
-  const body = () => ({ name: name.value, description: desc.value, row: row.value, instructions: tinstr.value,
-                        columns: editor.get(), gemini_instructions: instr.value });
+  const table = () => ({ name: name.value.trim(), description: desc.value.trim(), row: row.value.trim(),
+                         instructions: tinstr.value.trim(), columns: editor.get() });
+  const body = () => ({ ...table(), gemini_instructions: instr.value });
   const check = () => {
     const problem = !name.value.trim() ? "Dai un nome al progetto." : tableProblem(row.value, editor.get());
     if (problem) toast(problem);
     return !problem;
   };
+
+  // ---------------------------------------------------------------- tabella a mano
+  const manual = $("#g-manual");
+  const openManual = () => { manual.hidden = false; renderSummary(); manual.scrollIntoView({ block: "start", behavior: "smooth" }); };
+  $("#g-manual-close").addEventListener("click", () => { manual.hidden = true; renderSummary(); });
+
+  // ---------------------------------------------------------------- riepilogo: tabella, PDF, crea
+  function renderSummary() {
+    const t = table();
+    const box = $("#g-summary");
+    box.innerHTML = `
+      <div class="row"><h3 class="m-0">Il progetto</h3><span class="spacer"></span>
+        <button class="secondary small" type="button" id="g-open-manual">${manual.hidden ? "Modifica la tabella a mano" : "Vai alla tabella"}</button></div>
+      <dl class="g-summary">
+        <dt>Nome</dt><dd>${esc(t.name) || '<span class="muted">—</span>'}</dd>
+        <dt>Una riga</dt><dd>${esc(t.row) || '<span class="muted">ancora da decidere</span>'}</dd>
+        <dt>Colonne</dt><dd>${t.columns.length ? t.columns.map(x => `<code>${esc(x.name)}</code>`).join(" ")
+          : '<span class="muted">nessuna</span>'}</dd>
+        <dt>PDF</dt><dd class="chips">
+          <span class="chip on" title="Il catalogo di partenza">${esc(c.title)}</span>
+          ${included.map(id => `<span class="chip">${esc(catalogs.get(id).title)}
+            <button type="button" class="chip-remove" data-exclude="${esc(id)}" title="Togli dal progetto">&times;</button></span>`).join("")}
+          <button type="button" class="chip" id="g-pick">+ Aggiungi dalla biblioteca</button></dd>
+      </dl>
+      <div class="row mt-m"><span class="hint">Di ogni PDF si prendono le pagine <em>dati</em> e la guida della sua scheda;
+        tutto si cambia anche dopo, nel progetto.</span><span class="spacer"></span>
+        <button type="button" id="g-create">Crea il progetto${included.length ? ` con ${included.length + 1} PDF` : ""}</button></div>`;
+    $("#g-open-manual").addEventListener("click", openManual);
+    $$("[data-exclude]", box).forEach(b => b.addEventListener("click", () => include(b.dataset.exclude, false)));
+    $("#g-pick").addEventListener("click", e => busy(e.target, async () => {
+      const ids = await pickFromLibrary([docId, ...included]);
+      ids.forEach(id => include(id, true));
+    }));
+    $("#g-create").addEventListener("click", create);
+  }
+
+  function include(id, on) {
+    const i = included.indexOf(id);
+    if (on && i < 0 && id !== docId && catalogs.has(id)) included.push(id);
+    if (!on && i >= 0) included.splice(i, 1);
+    save();
+    if (chat) chat.redraw();
+  }
+
+  async function create(e) {
+    if (!check()) { if (manual.hidden) openManual(); return; }
+    const titles = [c.title, ...included.map(id => catalogs.get(id).title)];
+    const ok = await confirmDialog({ title: "Creare il progetto?", ok: "Crea progetto", html: `
+      <p>Progetto <strong>${esc(name.value.trim())}</strong> con ${titles.length === 1 ? "il solo" : `${titles.length} PDF:`}
+        ${titles.map(t => `<strong>${esc(t)}</strong>`).join(", ")}. Di ogni PDF vengono copiate le pagine <em>dati</em>
+        e la guida all'indicizzazione; altri PDF si possono aggiungere dopo, al passo ②.</p>` });
+    if (!ok) return;
+    await busy(e.target, async () => {
+      const r = await api("POST", `/api/library/catalogs/${enc(docId)}/guided/direct`, { ...body(), documents: included });
+      drafts.clear(draftKey);
+      toast("Progetto creato.");
+      location.hash = `#/p/${enc(r.project.id)}`;
+    });
+  }
+
+  // ---------------------------------------------------------------- l'assistente
+  const applyTable = (t, { manual: openIt }) => {
+    if (t.name) name.value = t.name;
+    desc.value = t.description; row.value = t.row; tinstr.value = t.instructions;
+    columns.splice(0, columns.length, ...t.columns.map(x => ({ ...x })));
+    editor.redraw();
+    save();
+    toast("Proposta applicata alla tabella.");
+    if (openIt) openManual();
+  };
+  const chat = mountAssistant($("#g-assistant"), { docId, getTable: table, getIncluded: () => [...included],
+    applyTable, include, openManual });
+
+  [name, desc, row, tinstr].forEach(el => el.addEventListener("input", save));
+  $("#g-add").addEventListener("click", () => editor.add());
+  $$("[data-gadd]").forEach(b => b.addEventListener("click", () => editor.add(b.dataset.gadd, b.dataset.gdesc)));
+  renderSummary();
+
+  // ---------------------------------------------------------------- ricerca dei cataloghi simili (report)
   const state = () => {
     $("#g-state").textContent = instr.value.trim() === (info.custom || info.factory).trim()
       ? (info.custom ? "Indicazioni: il tuo predefinito." : "Indicazioni: quelle di fabbrica.")
       : "Indicazioni modificate (valgono per questo invio).";
   };
-  [name, desc, row, tinstr].forEach(el => el.addEventListener("input", save));
   instr.addEventListener("input", () => { drafts.set(instrKey, instr.value); state(); });
-  $("#g-add").addEventListener("click", () => editor.add());
-  $$("[data-gadd]").forEach(b => b.addEventListener("click", () => editor.add(b.dataset.gadd, b.dataset.gdesc)));
   $("#g-save-default").addEventListener("click", e => busy(e.target, async () => {
     Object.assign(info, await api("PUT", "/api/library/guided-prompt", { text: instr.value }));
     toast("Indicazioni salvate come tuo predefinito."); state();
@@ -140,20 +226,6 @@ async function renderGuidedNew(docId) {
     return busy(e.target, async () => {
       const p = await api("POST", `/api/library/catalogs/${enc(docId)}/guided/preview`, body());
       showText("Prompt per Gemini", p.prompt, `${p.candidates} cataloghi analizzati confrontati.`);
-    });
-  });
-  $("#g-direct").addEventListener("click", async e => {
-    if (!check()) return;
-    const ok = await confirmDialog({ title: "Creare il progetto?", ok: "Crea progetto", html: `
-      <p>Progetto <strong>${esc(name.value.trim())}</strong> con il solo <strong>${esc(c.title)}</strong>: le sue
-        pagine <em>dati</em> e la sua guida all'indicizzazione vengono copiate nel progetto. Altri PDF si possono
-        aggiungere dopo, al passo ②.</p>` });
-    if (!ok) return;
-    await busy(e.target, async () => {
-      const r = await api("POST", `/api/library/catalogs/${enc(docId)}/guided/direct`, body());
-      drafts.clear(draftKey);
-      toast("Progetto creato.");
-      location.hash = `#/p/${enc(r.project.id)}`;
     });
   });
   const done = j => { if (jobSucceeded(j)) location.hash = `#/guidato/${enc(j.result.run_id)}`; };

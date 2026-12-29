@@ -207,7 +207,32 @@ Un progetto produce **una tabella**, un CSV unico, da uno o più cataloghi. Si p
 un catalogo: **Nuovo progetto…** nella pagina dei progetti (scegli il catalogo di partenza),
 oppure **Crea progetto da questo catalogo…** nella sua scheda.
 
-**La tabella**, scritta da te:
+**L'assistente** è la parte principale della schermata: una chat con Gemini per ragionare su
+cosa rappresenta una riga, quali colonne servono, come indicizzare e quali altri cataloghi della
+biblioteca unire. Gemini dà la sua opinione e, quando serve, risponde con:
+- una **proposta di tabella** completa, confrontata con quella attuale (colonne *nuove*,
+  *cambiate*, *tolte*): **Applica alla tabella** la copia nel modulo, **Applica e modifica a
+  mano** la copia e apre il modulo;
+- dei **consigli sui cataloghi**: *consigliato* o *sconsigliato*, con il motivo; **Includi nel
+  progetto** lo aggiunge ai PDF del progetto (si toglie con la × nel riepilogo);
+- alcune **risposte suggerite**, da cliccare per proseguire.
+
+Ogni messaggio è **una richiesta a Gemini** con la scheda e la guida del catalogo, alcune sue
+pagine (di default le prime delle collezioni *dati*: **Pagine allegate…** per cambiarle, al
+massimo 10), la tabella attuale, la conversazione e le **schede degli altri cataloghi
+analizzati** (descrizione, dati presenti, collezioni, inizio della guida). Con più di 40
+cataloghi analizzati si mandano i 40 più pertinenti alla domanda e alla tabella (quelli con più
+parole in comune). **Vedi il prompt** mostra esattamente cosa riceverà Gemini; le *indicazioni
+per l'assistente* si possono cambiare come quelle dell'analisi. La conversazione resta salvata
+(anche ricaricando la pagina); **Ricomincia** la cancella. Niente cambia nella tabella o nei PDF
+finché non premi *Applica* o *Includi*.
+
+**Il progetto** (sotto la chat) riassume nome, riga, colonne e PDF inclusi; **+ Aggiungi dalla
+biblioteca** sceglie altri PDF a mano. **Crea il progetto** lo crea con tutti i PDF inclusi: di
+ognuno vengono copiate le pagine *dati* e la guida della scheda.
+
+**La tabella**, che puoi sempre scrivere o correggere a mano (**Modifica la tabella a mano**,
+nella chat o nel riepilogo):
 - **nome** del progetto e **descrizione** facoltativa (a cosa serve l'indice);
 - **cosa rappresenta una riga** — la decisione più importante (es. "una riga per ogni codice
   ricambio di ogni motore");
@@ -224,9 +249,8 @@ oppure **Crea progetto da questo catalogo…** nella sua scheda.
   se ti serve quello, una colonna apposta ha senso;
 - **altre indicazioni** facoltative, valide per tutti i PDF (es. "codici senza spazi").
 
-Poi due strade:
-- **Crea il progetto solo con questo catalogo**: subito, senza Gemini. Altri PDF si
-  aggiungono dopo (passo ②);
+In fondo, **Ricerca dei cataloghi simili** resta per chi vuole un report completo in una sola
+richiesta:
 - **✨ Cerca i cataloghi simili**: una richiesta, solo testo, con la tabella, la scheda del
   catalogo di partenza e quelle di **tutti i cataloghi analizzati** della biblioteca (nessun
   limite di numero: la conferma dice quanti sono e quanto è grande la richiesta). Gemini

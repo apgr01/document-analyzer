@@ -44,6 +44,7 @@ src/docanalyzer/
 │                       css/: tokens.css (scale), themes/ (colori), app.css, game.css
 ├── app.py              strato applicativo: progetti, regole composte, risultati
 ├── library_analysis.py analisi di un catalogo: scheda (A) e guida all'indicizzazione (B)
+├── assistant.py        assistente di creazione: chat con Gemini su tabella, indicizzazione e PDF da unire
 ├── guided_project.py   creazione del progetto: la Tabella dell'utente, i cataloghi simili
 ├── prova.py            ③ prova di indicizzazione su un campione di pagine
 │
