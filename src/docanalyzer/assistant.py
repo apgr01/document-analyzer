@@ -22,6 +22,13 @@ pertinenti alla domanda e alla tabella, con un punteggio sulle parole in comune
 (:func:`select_catalogs`, il punto in cui inserire in futuro una ricerca per significato).
 
 La conversazione è salvata per catalogo di partenza in ``data/library/assistant/<id>.json``.
+
+**Dentro un progetto già creato** (:func:`project_ask`) l'assistente serve solo a discutere: riceve
+la tabella del progetto, i suoi PDF (pagine da indicizzare, note, guida, avanzamento), l'esito delle
+verifiche, alcune pagine di uno dei PDF e le schede degli altri cataloghi della biblioteca, e
+risponde con un testo e qualche risposta suggerita. Non propone modifiche da applicare: le
+modifiche le fa l'utente nei passi del progetto. La conversazione è in
+``<progetto>/assistente.json``.
 """
 
 from __future__ import annotations
@@ -34,13 +41,16 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from docanalyzer import verifiche
 from docanalyzer.core.documents import Document
 from docanalyzer.core.fileio import read_json, utc_now, write_json
 from docanalyzer.core.gemini import LLMClient
 from docanalyzer.core.library import LibraryCard, LibraryError
+from docanalyzer.core.manifest import Manifest
 from docanalyzer.core.pdf_tools import page_mapping_text
-from docanalyzer.core.projects import AUTO_COLUMNS, ProjectError, clean_columns
+from docanalyzer.core.projects import AUTO_COLUMNS, Project, ProjectError, clean_columns
 from docanalyzer.core.prompts import load_prompt, render_prompt
+from docanalyzer.core.render import format_pages, parse_page_ranges
 from docanalyzer.guided_project import describe_catalog
 from docanalyzer.library_analysis import (
     InvalidAnswerError,
@@ -137,7 +147,8 @@ class Message(BaseModel):
 
 
 class Conversation(BaseModel):
-    seed: str
+    seed: str = ""                              # creazione: il catalogo di partenza
+    doc: str = ""                               # progetto: il PDF di cui si allegano le pagine ("" = il primo)
     pages: list[int] | None = None              # None = pagine di default
     messages: list[Message] = Field(default_factory=list)
     updated_at: str = Field(default_factory=utc_now)
@@ -220,18 +231,18 @@ def card_text(doc: Document, card: LibraryCard) -> str:
     return " ".join(parts)
 
 
-def select_catalogs(app: App, seed: Document, query: str,
+def select_catalogs(app: App, exclude: set[str], query: str,
                     limit: int = MAX_CATALOGS) -> tuple[list[tuple[Document, LibraryCard]], int, int]:
     """Le schede della biblioteca da mandare con la domanda.
 
     Restituisce ``(scelte, analizzati, non_analizzati)``: tutti i cataloghi analizzati (tranne
-    quello di partenza) se sono al massimo ``limit``, altrimenti i ``limit`` con più parole in
-    comune con ``query`` (domanda, tabella, scheda di partenza), a parità di punteggio nell'ordine
-    della biblioteca.
+    quelli in ``exclude``: il catalogo di partenza o i PDF del progetto) se sono al massimo
+    ``limit``, altrimenti i ``limit`` con più parole in comune con ``query`` (domanda, tabella,
+    schede di partenza), a parità di punteggio nell'ordine della biblioteca.
     """
     analyzed, excluded = [], 0
     for doc in app.documents.list():
-        if doc.id == seed.id:
+        if doc.id in exclude:
             continue
         card = app.library.card(doc)
         if card.analyzed:
@@ -292,7 +303,7 @@ def prepare(app: App, seed: Document, conversation: Conversation, message: str, 
     seed_card = app.library.card(seed)
     pages = conversation.pages if conversation.pages is not None else default_pages(seed, seed_card)
     query = " ".join([message, describe_table(table), card_text(seed, seed_card)])
-    chosen, analyzed, excluded = select_catalogs(app, seed, query)
+    chosen, analyzed, excluded = select_catalogs(app, {seed.id}, query)
     codes, blocks, included_codes = {}, [], []
     for i, (doc, card) in enumerate(chosen, 1):
         code = f"C{i}"
@@ -470,11 +481,204 @@ def view(app: App, seed: Document) -> dict[str, Any]:
     """La conversazione per l'interfaccia, con le pagine allegate e i cataloghi disponibili."""
     conversation = load_conversation(app, seed)
     card = app.library.card(seed)
-    _, analyzed, excluded = select_catalogs(app, seed, "")
+    _, analyzed, excluded = select_catalogs(app, {seed.id}, "")
     return {
         "messages": [m.model_dump() for m in conversation.messages],
         "pages": conversation.pages if conversation.pages is not None else default_pages(seed, card),
         "pages_default": conversation.pages is None,
         "analyzed": analyzed, "not_analyzed": excluded, "max_catalogs": MAX_CATALOGS, "max_pages": MAX_PAGES,
         "seed_analyzed": card.analyzed, "seed_guide": bool(card.guide.strip()),
+    }
+
+
+# ================================================================================== nel progetto
+def _project_path(project: Project) -> Path:
+    return project.folder / "assistente.json"
+
+
+def load_project_conversation(project: Project) -> Conversation:
+    path = _project_path(project)
+    return Conversation.model_validate(read_json(path)) if path.exists() else Conversation()
+
+
+def save_project_conversation(project: Project, conversation: Conversation) -> None:
+    conversation.updated_at = utc_now()
+    write_json(_project_path(project), conversation.model_dump())
+
+
+def reset_project_conversation(project: Project) -> None:
+    _project_path(project).unlink(missing_ok=True)
+
+
+def _indexed_pages(project: Project, doc: Document) -> list[int]:
+    settings = project.settings_for(doc.id)
+    total = doc.info.page_count
+    return (parse_page_ranges(settings.pages, total) if settings.pages else None) or list(range(1, total + 1))
+
+
+def project_pages(app: App, project: Project, conversation: Conversation) -> tuple[Document | None, list[int]]:
+    """Il PDF e le pagine allegate: quelle scelte o, di default, tre pagine distribuite tra quelle da
+    indicizzare del primo PDF."""
+    docs = app.project_documents(project)
+    if not docs:
+        return None, []
+    doc = next((d for d in docs if d.id == conversation.doc), docs[0])
+    if conversation.pages is not None and conversation.doc == doc.id:
+        return doc, conversation.pages
+    pages = _indexed_pages(project, doc)
+    picks = sorted({pages[round(i * (len(pages) - 1) / (DEFAULT_PAGES - 1))] for i in range(DEFAULT_PAGES)}) \
+        if len(pages) > DEFAULT_PAGES else pages
+    return doc, picks
+
+
+def set_project_pages(app: App, project: Project, doc_id: str, pages: Any) -> Conversation:
+    conversation = load_project_conversation(project)
+    if doc_id not in project.info.documents:
+        raise AssistantError("Il PDF non fa parte del progetto.")
+    conversation.doc = doc_id
+    conversation.pages = check_pages(app.documents.get(doc_id), pages)
+    save_project_conversation(project, conversation)
+    return conversation
+
+
+def describe_project_docs(app: App, project: Project) -> str:
+    """I PDF del progetto: pagine da indicizzare, avanzamento, note, guida (copiata nel progetto)."""
+    blocks = []
+    for doc in app.project_documents(project):
+        settings = project.settings_for(doc.id)
+        pages = _indexed_pages(project, doc)
+        done = 0
+        manifest_path = doc.extraction_dir(project.id) / "manifest.json"
+        if manifest_path.exists():
+            done = len(set(pages) & Manifest.load_or_create(manifest_path, doc.info.page_count).done_pages())
+        lines = [f"### {doc.info.title} ({doc.info.page_count} pagine)",
+                 f"- Pagine da indicizzare: {format_pages(pages)} ({len(pages)}); già indicizzate: {done}"]
+        card = app.library.card(doc)
+        if card.description.strip():
+            lines.append(f"- Descrizione nella biblioteca: {card.description.strip()}")
+        if settings.notes.strip():
+            lines.append(f"- Note per questo PDF: {settings.notes.strip()}")
+        guide, limit = " ".join(settings.guide.split()), GUIDE_CHARS // 2
+        cut = guide[:limit] + ("…" if len(guide) > limit else "")
+        lines.append(f"- Guida all'indicizzazione: {cut or 'nessuna'}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) or "(nessun PDF nel progetto)"
+
+
+def describe_verifications(app: App, project: Project) -> str:
+    if not project.info.has_table:
+        return "(la tabella non è completa: niente indicizzazione né verifiche)"
+    ov = verifiche.overview(app, project)
+    labels = {c["id"]: c["label"] for c in ov["checks"]}
+    lines = []
+    for d in ov["documents"]:
+        if not d["indexed"]:
+            lines.append(f"- {d['title']}: non ancora indicizzato")
+            continue
+        cells = [f"{labels[k]}: " + ({"ok": "nessun problema", "non eseguita": "non eseguita",
+                                       "superata": "da rieseguire"}.get(v["state"])
+                                      or f"{v.get('problems', 0)} segnalazioni aperte")
+                 for k, v in d["checks"].items()]
+        lines.append(f"- {d['title']}: " + "; ".join(cells))
+    if ov["corrections"]:
+        lines.append(f"- Correzioni in uso: {ov['corrections']}")
+    return "\n".join(lines) or "(nessun PDF)"
+
+
+def project_table(project: Project) -> Table:
+    info = project.info
+    return Table(name=info.name, description=info.description, row=info.row, columns=info.fields,
+                 instructions=info.instructions)
+
+
+def project_prepare(app: App, project: Project, conversation: Conversation, message: str,
+                    instructions: str) -> Prepared:
+    message = message.strip()
+    if not message:
+        raise AssistantError("Scrivi un messaggio.")
+    doc, pages = project_pages(app, project, conversation)
+    table = project_table(project)
+    query = " ".join([message, describe_table(table)]
+                     + [card_text(d, app.library.card(d)) for d in app.project_documents(project)])
+    chosen, analyzed, excluded = select_catalogs(app, set(project.info.documents), query)
+    blocks = [describe_other(f"C{i}", d, card) for i, (d, card) in enumerate(chosen, 1)]
+    note = f"{len(chosen)} cataloghi analizzati che non fanno parte del progetto"
+    if len(chosen) < analyzed:
+        note = f"i {len(chosen)} più pertinenti alla domanda, su {analyzed} cataloghi analizzati fuori dal progetto"
+    if excluded:
+        note += f"; {excluded} non ancora analizzati (non descritti: non puoi valutarli)"
+    prompt = render_prompt(
+        load_prompt("assistant_project_frame"),
+        instructions=clean_instructions(instructions) or load_prompt("assistant_project").strip(),
+        name=project.info.name,
+        table=describe_table(table),
+        auto_columns=", ".join(AUTO_COLUMNS),
+        send_mode="più pagine per richiesta" if project.info.send_mode == "insieme" else "una pagina per richiesta",
+        documents=describe_project_docs(app, project),
+        verifications=describe_verifications(app, project),
+        pages_note=f"Le pagine allegate sono di **{doc.info.title}**. "
+        + page_mapping_text(pages, doc.info.page_count) if doc and pages else "Nessuna pagina allegata.",
+        catalogs_note=note,
+        catalogs="\n\n".join(blocks) if blocks else "(nessun altro catalogo analizzato nella biblioteca)",
+        history=_history(conversation.messages),
+        message=message,
+    ).strip() + "\n"
+    return Prepared(prompt=prompt, pages=pages, codes={}, analyzed=analyzed, sent=len(chosen),
+                    not_analyzed=excluded)
+
+
+PROJECT_SCHEMA = {"type": "object", "properties": {"reply": {"type": "string"},
+                                                   "suggestions": {"type": "array", "items": {"type": "string"}}},
+                  "required": ["reply", "suggestions"]}
+
+
+class _ProjectAnswer(_Strict):
+    reply: str
+    suggestions: list[str]
+
+
+def validate_project(raw: Any) -> Message:
+    if not isinstance(raw, dict):
+        raise InvalidAnswerError([f"atteso un oggetto JSON, ricevuto {type(raw).__name__}"])
+    try:
+        answer = _ProjectAnswer.model_validate(raw)
+    except ValidationError as e:
+        raise InvalidAnswerError(_describe_errors(e)) from e
+    if not answer.reply.strip():
+        raise InvalidAnswerError(["reply: la risposta è vuota"])
+    suggestions = []
+    for s in answer.suggestions:
+        s = " ".join(s.split())
+        if s and s not in suggestions:
+            suggestions.append(s[:120])
+    return Message(role="assistant", text=answer.reply.strip(), suggestions=suggestions[:MAX_SUGGESTIONS])
+
+
+def project_ask(app: App, client: LLMClient, project: Project, message: str, instructions: str,
+                progress: Callable[[str], None] | None = None) -> Conversation:
+    """Come :func:`ask`, nel progetto: la risposta è solo testo (nessuna modifica da applicare)."""
+    conversation = load_project_conversation(project)
+    prepared = project_prepare(app, project, conversation, message, instructions)
+    doc, _ = project_pages(app, project, conversation)
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf = attachment(doc, prepared.pages, Path(tmp)) if doc and prepared.pages else None
+        if progress:
+            progress("Gemini sta pensando…")
+        raw = client.generate_json(prepared.prompt, PROJECT_SCHEMA, pdf=pdf)
+    answer = validate_project(raw)
+    conversation.messages += [Message(role="user", text=message.strip()), answer]
+    save_project_conversation(project, conversation)
+    return conversation
+
+
+def project_view(app: App, project: Project) -> dict[str, Any]:
+    conversation = load_project_conversation(project)
+    doc, pages = project_pages(app, project, conversation)
+    _, analyzed, excluded = select_catalogs(app, set(project.info.documents), "")
+    return {
+        "messages": [m.model_dump() for m in conversation.messages],
+        "doc": doc.id if doc else "", "doc_title": doc.info.title if doc else "",
+        "documents": [{"id": d.id, "title": d.info.title} for d in app.project_documents(project)],
+        "pages": pages, "pages_default": conversation.pages is None or conversation.doc != (doc.id if doc else ""),
+        "analyzed": analyzed, "not_analyzed": excluded, "max_pages": MAX_PAGES,
     }

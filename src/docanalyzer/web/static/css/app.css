@@ -372,6 +372,7 @@ table.v-rows td.cell input { padding: .15rem .3rem; min-width: 6rem; }
   margin: var(--space-s) 0 0; }
 .g-summary dt { color: var(--color-text-muted); font-size: var(--text-sm); }
 .g-summary dd { margin: 0; }
+.steps-nav .assistant-tab { margin-left: auto; }
 .chip-remove { border: 0; background: none; color: inherit; padding: 0 0 0 var(--space-2xs); cursor: pointer;
   font: inherit; }
 @media (max-width: 640px) { .chat-msg { max-width: 100%; } .g-summary { grid-template-columns: 1fr; } }

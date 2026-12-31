@@ -1346,6 +1346,77 @@ def create_app(app: App, jobs: JobManager | None = None) -> FastAPI:
         return jobs.submit(assistant_job_key(doc), "assistant", f"L'assistente risponde su '{doc.info.title}'",
                            work).to_dict()
 
+    # ------------------------------------------------------------------ assistente nel progetto (solo discussione)
+    project_assistant_prompts = PromptStore(app.workspace, prompt="assistant_project",
+                                            filename="assistant_project_prompt.md")
+
+    def project_assistant_key(project: Project) -> str:
+        return f"assistant-project:{project.id}"
+
+    def project_instructions(body: dict) -> str:
+        return str(body.get("gemini_instructions") or "").strip() or project_assistant_prompts.effective()
+
+    @api.get("/api/library/assistant-project-prompt")
+    def project_assistant_prompt():
+        return prompt_info(project_assistant_prompts)
+
+    @api.put("/api/library/assistant-project-prompt")
+    def project_assistant_prompt_save(body: dict = Body(...)):
+        project_assistant_prompts.save(str(body.get("text") or ""))
+        return project_assistant_prompt()
+
+    @api.get("/api/projects/{pid}/assistant")
+    def project_assistant_get(pid: str):
+        project = project_or_404(pid)
+        data = assistant_mod.project_view(app, project)
+        job = jobs.active_for(project_assistant_key(project))
+        data["job"] = job.to_dict() if job else None
+        return data
+
+    @api.delete("/api/projects/{pid}/assistant")
+    def project_assistant_reset(pid: str):
+        project = project_or_404(pid)
+        if jobs.active_for(project_assistant_key(project)):
+            raise HTTPException(409, "Gemini sta ancora rispondendo: aspetta la risposta.")
+        assistant_mod.reset_project_conversation(project)
+        return project_assistant_get(pid)
+
+    @api.put("/api/projects/{pid}/assistant/pages")
+    def project_assistant_pages(pid: str, body: dict = Body(...)):
+        """PDF e pagine allegate a ogni messaggio (``pages: null`` = quelle di default di quel PDF)."""
+        project = project_or_404(pid)
+        doc = doc_of(project, str(body.get("doc") or ""))
+        pages = body.get("pages")
+        if isinstance(pages, str):
+            pages = parse_page_ranges(pages, doc.info.page_count) if pages.strip() else []
+        assistant_mod.set_project_pages(app, project, doc.id, pages)
+        return project_assistant_get(pid)
+
+    @api.post("/api/projects/{pid}/assistant/preview")
+    def project_assistant_preview(pid: str, body: dict = Body(...)):
+        project = project_or_404(pid)
+        prepared = assistant_mod.project_prepare(app, project, assistant_mod.load_project_conversation(project),
+                                                 str(body.get("message") or "") or "(messaggio)",
+                                                 project_instructions(body))
+        return {"prompt": prepared.prompt, "pages": prepared.pages, "sent": prepared.sent,
+                "analyzed": prepared.analyzed, "chars": len(prepared.prompt)}
+
+    @api.post("/api/projects/{pid}/assistant")
+    def project_assistant_ask(pid: str, body: dict = Body(...)):
+        project = project_or_404(pid)
+        message, instructions = str(body.get("message") or ""), project_instructions(body)
+        assistant_mod.project_prepare(app, project, assistant_mod.load_project_conversation(project), message,
+                                      instructions)              # errori leggibili prima di partire
+        client = app.client()
+
+        def work(job):
+            conversation = assistant_mod.project_ask(app, client, project, message, instructions,
+                                                     lambda m: job.control.progress(0, 0, m))
+            return {"messages": len(conversation.messages)}
+
+        return jobs.submit(project_assistant_key(project), "assistant",
+                           f"L'assistente risponde sul progetto '{project.info.name}'", work).to_dict()
+
     @api.get("/api/library/catalogs/{doc_id}/guided-job")
     def guided_job(doc_id: str):
         job = jobs.active_for(guided_job_key(app.documents.get(doc_id)))

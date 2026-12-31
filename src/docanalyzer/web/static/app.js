@@ -404,7 +404,7 @@ async function renderProject(pid, tab) {
     <h1>${esc(project.name)}</h1>
     <p class="muted small">${project.documents.length} PDF · ${project.page_count} pagine ·
       ${project.fields.length} colonne${project.row ? ` · Tabella: ${esc(project.row)}` : ""}</p>
-    <nav class="tabs steps-nav">${stepsNav(project, tab)}</nav>
+    <nav class="tabs steps-nav">${stepsNav(project, tab)}${assistantTab(project, tab)}</nav>
     <div class="next-step row">${nextStep(project, tab)}</div>
     <div id="job"></div>
     <div id="tab"></div>`;
@@ -419,7 +419,7 @@ async function renderProject(pid, tab) {
     try {
       const p = await api("GET", `/api/projects/${enc(pid)}`);
       const nav = $(".steps-nav"), bar = $(".next-step");
-      if (nav && bar) { nav.innerHTML = stepsNav(p, tab); bar.innerHTML = nextStep(p, tab); }
+      if (nav && bar) { nav.innerHTML = stepsNav(p, tab) + assistantTab(p, tab); bar.innerHTML = nextStep(p, tab); }
     } catch { /* non essenziale */ }
   };
 
@@ -434,6 +434,7 @@ async function renderProject(pid, tab) {
     }, { finale: job.kind === "index" });
     return;
   }
+  if (tab === "assistant") { renderProjectAssistant(ctx); return; }
   if (!project.has_table && tab !== "settings" && tab !== "docs") {
     ctx.box.innerHTML = `<div class="panel note">Prima completa la <a href="#/p/${enc(pid)}/settings">tabella</a>
       (passo ①): cosa rappresenta una riga e le colonne.</div>`;
@@ -458,6 +459,12 @@ function stepsNav(project, tab) {
     return `<a href="#/p/${enc(project.id)}/${k}" class="${k === tab ? "active" : ""}" title="${esc(st.state)}${st.note ? ": " + esc(st.note) : ""}">
       ${stepDot(num, st)} ${label}${st.note ? `<small>${esc(st.note)}</small>` : ""}</a>`;
   }).join("");
+}
+
+/** La scheda dell'assistente, in fondo ai passi (non è un passo: si può usare in ogni momento). */
+function assistantTab(project, tab) {
+  return `<a href="#/p/${enc(project.id)}/assistant" class="assistant-tab ${tab === "assistant" ? "active" : ""}"
+    title="Ragiona con Gemini sul progetto">✨ Assistente<small>consigli, le modifiche le fai tu</small></a>`;
 }
 
 function nextStep(project, tab) {

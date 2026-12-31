@@ -76,6 +76,7 @@ def test_page_and_status(web):
     assert "renderVerify" in client.get("/static/verifiche.js").text
     assert "helpBlock" in client.get("/static/components.js").text and "/static/components.js" in client.get("/").text
     assert "mountAssistant" in client.get("/static/assistant.js").text
+    assert "renderProjectAssistant" in client.get("/static/assistant.js").text
     assert "/static/assistant.js" in client.get("/").text
     assert "/static/verifiche.js" in client.get("/").text
     # la Tabella mostra le colonne che il programma aggiunge, con gli stessi nomi del CSV

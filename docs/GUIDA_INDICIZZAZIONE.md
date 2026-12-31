@@ -280,6 +280,19 @@ il resto si apre con il **?** accanto (l'interfaccia ricorda quali hai aperto).
 Aprendo un progetto ti trovi sul **prossimo passo** da fare, sempre indicato in alto; ogni
 passo ha il suo stato (*fatto*, *in corso*, *da rivedere*, *da fare*, *facoltativo*).
 
+### L'assistente del progetto
+
+**✨ Assistente**, in fondo alla barra dei passi, è la stessa chat della creazione, ma **solo per
+discutere**: Gemini consiglia, le modifiche le fai tu. Ogni messaggio manda la tabella, i PDF del
+progetto (pagine da indicizzare, note, guida copiata, quante pagine sono già indicizzate), l'esito
+delle verifiche, alcune pagine di uno dei PDF (**Pagine allegate…**: scegli il PDF e le pagine; di
+default tre tra quelle da indicizzare del primo), la conversazione e le schede degli altri
+cataloghi analizzati della biblioteca. Puoi chiedere cosa migliorare, quali PDF aggiungere o
+togliere, come scrivere una guida o come leggere le segnalazioni: quando consiglia una modifica,
+dice in quale passo farla. Non ci sono pulsanti *Applica*: la conversazione resta salvata nel
+progetto e **Ricomincia** la cancella. Le indicazioni per l'assistente del progetto sono separate
+da quelle della creazione.
+
 ### Come Gemini legge una pagina: le regole
 
 Le regole di estrazione non si scrivono a mano: le compone il programma, per ogni PDF, da tre

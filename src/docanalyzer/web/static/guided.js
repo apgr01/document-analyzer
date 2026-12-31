@@ -193,8 +193,23 @@ async function renderGuidedNew(docId) {
     toast("Proposta applicata alla tabella.");
     if (openIt) openManual();
   };
-  const chat = mountAssistant($("#g-assistant"), { docId, getTable: table, getIncluded: () => [...included],
-    applyTable, include, openManual });
+  const chat = mountAssistant($("#g-assistant"), {
+    baseUrl: `/api/library/catalogs/${enc(docId)}/assistant`,
+    promptUrl: "/api/library/assistant-prompt", instructionsKey: "assistant-instructions",
+    intro: "Ciao! Dimmi cosa vuoi ottenere da questo catalogo, anche a grandi linee: ti aiuto a decidere **cosa "
+      + "rappresenta una riga**, **quali colonne** servono e **quali altri cataloghi** della biblioteca conviene unire.",
+    starters: ["Aiutami a decidere come fare la tabella", "Che dati ci sono in questo catalogo?",
+               "Quali altri cataloghi posso unire?"],
+    help: ["Ragiona con Gemini sulla tabella, sull'indicizzazione e sui cataloghi da unire: le proposte le applichi tu.",
+      `<p>Ogni messaggio è <strong>una richiesta a Gemini</strong> con la scheda e la guida di questo catalogo, alcune sue
+        pagine (le prime delle collezioni <em>dati</em>, si cambiano con <em>Pagine allegate</em>), la tabella attuale,
+        la conversazione e le schede degli altri cataloghi analizzati della biblioteca (con molti cataloghi, solo i più
+        pertinenti alla domanda).</p>
+      <p>Gemini risponde e, quando serve, propone una tabella completa e consiglia o sconsiglia altri cataloghi. Niente
+        cambia finché non premi <em>Applica</em> o <em>Includi</em>; la tabella si modifica anche a mano.</p>`],
+    extraBody: () => ({ table: table(), included: [...included] }),
+    getTable: table, getIncluded: () => [...included], applyTable, include, openManual,
+  });
 
   [name, desc, row, tinstr].forEach(el => el.addEventListener("input", save));
   $("#g-add").addEventListener("click", () => editor.add());

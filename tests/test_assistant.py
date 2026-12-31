@@ -31,7 +31,11 @@ class Responder:
 
     def __call__(self, request):
         self.requests.append(request)
+        if "table" not in request.json_schema["properties"]:            # nel progetto: solo testo
+            return self.project_answer
         return self.answer
+
+    project_answer = {"reply": "Aggiungerei **Beta**: ha le stesse tabelle.", "suggestions": ["Perché?", "Perché?"]}
 
 
 @pytest.fixture
@@ -116,9 +120,9 @@ def test_library_selection_keeps_the_most_relevant(setup, monkeypatch):
     card = app.library.card(docs["Gamma"])
     card.description = "Listino pneumatici per trattori."
     app.library.save_card(docs["Gamma"], card)
-    chosen, analyzed, excluded = assistant.select_catalogs(app, docs["Alfa"], "pneumatici trattori", limit=1)
+    chosen, analyzed, excluded = assistant.select_catalogs(app, {docs["Alfa"].id}, "pneumatici trattori", limit=1)
     assert [d.info.title for d, _ in chosen] == ["Gamma"] and analyzed == 2 and excluded == 0
-    chosen, *_ = assistant.select_catalogs(app, docs["Alfa"], "motori diesel", limit=1)
+    chosen, *_ = assistant.select_catalogs(app, {docs["Alfa"].id}, "motori diesel", limit=1)
     assert [d.info.title for d, _ in chosen] == ["Beta"]
 
 
@@ -175,3 +179,56 @@ def test_prompt_store_endpoints(setup):
     info = client.get("/api/library/assistant-prompt").json()
     assert "Ragiona con l'utente" in info["factory"] and info["custom"] is None
     assert client.put("/api/library/assistant-prompt", json={"text": "Sii breve."}).json()["effective"] == "Sii breve."
+
+
+# ---------------------------------------------------------------------------------- nel progetto
+@pytest.fixture
+def project(setup):
+    app, docs, responder = setup
+    created = app.create_project("Ricambi", [docs["Alfa"]], row=TABLE["row"], columns=TABLE["columns"])
+    settings = created.settings_for(docs["Alfa"].id)
+    settings.notes = "Il codice è nella seconda colonna."
+    created.info.settings[docs["Alfa"].id] = settings
+    created.save()
+    return app, docs, responder, created
+
+
+def test_project_prompt_has_project_docs_verifications_and_library(project):
+    app, docs, responder, created = project
+    conv = assistant.project_ask(app, app.client(), created, "Cosa posso migliorare?", "")
+    req = responder.requests[-1]
+    assert "Il progetto «Ricambi»" in req.prompt and "1. MOTORE: modello [intestazione] [chiave]" in req.prompt
+    assert "### Alfa (8 pagine)" in req.prompt
+    assert "Pagine da indicizzare: 3-5, 7-8 (5); già indicizzate: 0" in req.prompt
+    assert "Il codice è nella seconda colonna." in req.prompt and "Il motore è nel titolo." in req.prompt
+    assert "Alfa: non ancora indicizzato" in req.prompt
+    # la biblioteca: i cataloghi fuori dal progetto, non quelli dentro
+    assert "C1 — Beta" in req.prompt and "C1 — Alfa" not in req.prompt
+    assert set(req.json_schema["properties"]) == {"reply", "suggestions"}
+    # pagine di default: tre tra quelle da indicizzare del primo PDF
+    assert req.pdf_pages == 3 and "Le pagine allegate sono di **Alfa**" in req.prompt
+    reply = conv.messages[-1]
+    assert reply.text.startswith("Aggiungerei") and reply.suggestions == ["Perché?"] and reply.table is None
+    assert len(assistant.load_project_conversation(created).messages) == 2
+    # la conversazione del progetto è separata da quella di creazione
+    assert assistant.load_conversation(app, docs["Alfa"]).messages == []
+
+
+def test_project_api(project):
+    app, docs, responder, created = project
+    client = TestClient(create_app(app, JobManager(run_inline=True)))
+    base = f"/api/projects/{created.id}/assistant"
+    view = client.get(base).json()
+    assert view["messages"] == [] and view["doc"] == docs["Alfa"].id and view["pages"] == [3, 5, 8]
+    assert client.post(base, json={"message": ""}).status_code == 400
+    assert "Cosa cambio?" in client.post(f"{base}/preview", json={"message": "Cosa cambio?"}).json()["prompt"]
+    assert client.post(base, json={"message": "Cosa cambio?"}).json()["status"] == DONE
+    assert len(client.get(base).json()["messages"]) == 2
+    view = client.put(f"{base}/pages", json={"doc": docs["Alfa"].id, "pages": "4"}).json()
+    assert view["pages"] == [4] and not view["pages_default"]
+    assert client.put(f"{base}/pages", json={"doc": docs["Beta"].id, "pages": "1"}).status_code == 404
+    responder.project_answer = {"reply": "", "suggestions": []}
+    assert client.post(base, json={"message": "ciao"}).json()["status"] == ERROR
+    assert client.delete(base).json()["messages"] == []
+    info = client.get("/api/library/assistant-project-prompt").json()
+    assert "le modifiche le farà lui" in info["factory"]

@@ -30,6 +30,11 @@ is in Italian: its labels are quoted as they appear (e.g. *Verifiche*), with a t
   Conversation saved per catalog; editable instructions with a fixed answer format, as for the
   analysis. The table can still be edited by hand, and the project is created with all the
   included PDFs.
+- **Assistant inside a project**: the same chat as a "✨ Assistente" tab next to the six steps,
+  for discussion only. It sees the table, the project PDFs (pages, notes, guide, progress), the
+  verification results, a few pages of a chosen PDF and the other analyzed catalogs, and says in
+  which step to make each change it suggests; it never applies anything. Conversation saved in
+  the project, with its own editable instructions.
 
 ### Fixed
 - Two verifications saving at the same time (for example a check and a correction) could
